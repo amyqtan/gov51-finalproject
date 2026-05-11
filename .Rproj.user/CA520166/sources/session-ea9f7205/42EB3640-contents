@@ -1,0 +1,408 @@
+---
+title: 'Gov51 Final Project: Regular versus Alternative Schools'
+author: "Amy Tan"
+date: "2026-05-08"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse) 
+library(glmnet) 
+library(knitr) 
+```
+
+## 1 Introduction
+Alternative schools in the United States are designed to provide another option for students who struggle with typical schools. As such, supporters argue that these schools provide smaller classes and support for students who have not experienced academic success at regular schools; however, others say that alternative schools allow for poorer education outcomes as the schools are exempt from the rigorous reporting standards of a regular school. 
+
+As such, education inputs and educational outputs of both regular and alternative schools are important to investigate in order to drive education policy and to inform both parents and students what different options may mean. This paper uses a dataset from a ProPublica analysis of U.S. Department of Education data regarding Alternative Schools in U.S. School Districts. Specifically, I am wondering whether the same district characteristics help explain graduation outcomes in regular schools and alternative schools, and whether the prediction models are different across regular versus alternative schools. The goal is to understand whether regular and alternative schools seem to be shaped by the same predictors or by different ones. 
+
+This paper seeks to examine firstly: how do educational statistics such as per pupil funding, teacher retention, counselor access, and graduation rates vary between regular and alternative schools? This descriptive part of the study will help establish a baseline and foundation for the prediction aspect. Secondly, this paper will examine how well observable characteristics predict graduation rates, and do these characteristics differ between regular and alternative education?
+
+After examining the similarities and differences in regular versus alternative schools through descriptive statistics and tables, this paper will seek to use prediction techniques to examine how graduation rates can be predicted for regular schools and alternative schools. As such, the paper will include information on descriptive statistics, training and test data, and how to interpret prediction results. 
+
+## 2 Data and Measurement
+# 2.1 The Dataset
+This paper uses a 2012 dataset from the nonprofit news organization ProPublica, which compiled U.S. Department of Education data regarding Alternative Schools in U.S. School Districts. The dataset can be found at: https://projects.propublica.org/datastore/#alternative-schools-in-u-s-school-districts 
+
+The result is a dataset of districts, where each individual row represents a distinct U.S. school district. The columns report district measures such as per-pupil funding, teacher composition, and graduation rates separately for regular and alternative schools. 
+
+```{r}
+educ_data <- read_csv("district.2017.03.15.csv")
+
+glimpse(educ_data)
+```
+There are 1923 observations in the data. There are 28 columns, each representing distinct variables. It is important to note that for many variables, they are divided into ones with "_reg" and "_alt" which represent what the datapoint is measuring (i.e. the graduation rate for the alternative school, or the graduation rate for the regular school.) The dataset contains a substantial amount of missing entries, which represent districts that do not have reported data points for the particular variables. This will be further discussed in limitations section. Considering the information mentioned previously about alternative schools, this represents a broader issue in the American education system. 
+
+# 2.2 Descriptive Statistics
+```{r}
+summarytable <- data.frame(
+    Variable = c("Per-pupil funding",
+                 "Share of schools with counselor",
+                 "Pupil-teacher ratio",
+                 "Share of 1st/2nd-year teachers",
+                 "Share of teachers absent 10+ days",
+                 "Graduation rate"),
+    Regular_Median = c(median(educ_data$pupMONEY_reg, na.rm = TRUE),
+              median(educ_data$hasCounc_reg, na.rm = TRUE),
+              median(educ_data$puptch_reg, na.rm = TRUE),
+              median(educ_data$TEACH_FYSY_RATIO_reg, na.rm = TRUE),
+              median(educ_data$TEACH_ABSENT_RATIO_reg, na.rm = TRUE),
+              median(educ_data$gradRate_reg, na.rm = TRUE)),
+    Alternative_Median = c(median(educ_data$pupMONEY_alt, na.rm = TRUE),
+              median(educ_data$hasCounc_alt, na.rm = TRUE),
+              median(educ_data$puptch_alt, na.rm = TRUE),
+              median(educ_data$TEACH_FYSY_RATIO_alt, na.rm = TRUE),
+              median(educ_data$TEACH_ABSENT_RATIO_alt, na.rm = TRUE),
+              median(educ_data$gradRate_alt, na.rm = TRUE)),
+    Regular_Mean = c(mean(educ_data$pupMONEY_reg, na.rm = TRUE),
+              mean(educ_data$hasCounc_reg, na.rm = TRUE),
+              mean(educ_data$puptch_reg, na.rm = TRUE),
+              mean(educ_data$TEACH_FYSY_RATIO_reg, na.rm = TRUE),
+              mean(educ_data$TEACH_ABSENT_RATIO_reg, na.rm = TRUE),
+              mean(educ_data$gradRate_reg, na.rm = TRUE)),
+    Alternative_Mean = c(mean(educ_data$pupMONEY_alt, na.rm = TRUE),
+              mean(educ_data$hasCounc_alt, na.rm = TRUE),
+              mean(educ_data$puptch_alt, na.rm = TRUE),
+              mean(educ_data$TEACH_FYSY_RATIO_alt, na.rm = TRUE),
+              mean(educ_data$TEACH_ABSENT_RATIO_alt, na.rm = TRUE),
+              mean(educ_data$gradRate_alt, na.rm = TRUE)))
+
+knitr::kable(summarytable, 
+             digits=2,
+             caption= "Summary Statistics of Mean and Median Values for Regular versus Alternative Schools (ProPublica/Dept. of Education 2012)")
+```
+
+Based on this chart, we can see that on average, alternative schools receive more per-pupil funding, with a mean of 10355 dollars compared to the regular school mean of 5717 dollars Even when examining the median value, which is 6620 dollars for alternative schools and 4413 dollars for regular schools, this likely reflects the specialized nature of alternative education, where the students likely require more funding than what a typical school would provide. Moreover, the while the regular schools appear to have a consistent pupil to teacher ratio, the difference between the mean and median pupil to teacher ratio for the alternative schools likely suggests that alternative school data is driven by outliers; some alternative schools may have a very large pupil to teacher ratio that is significantly impacting the mean. Despite higher funding, alternative schools lag significantly in student support infrastructure. Only 48% of alternative schools have a dedicated counselor, whereas 88% of regular schools provide this resource. Regular schools in this dataset maintain a high graduation rate, with a mean of 89.23%. In contrast, alternative schools show significantly lower graduation rate mean of 45.39%. 
+
+## 3 Prediction
+# 3.1 k-fold Cross Validation
+Using a train/test split is important to prevent against overfitting (where a model may perfectly fit training data yet fail in the real world as it is fitting to the noise of the training data), by splitting the data into a train split (80%) and a test split (20%). However, using k-fold cross validation strengthens this process by dividing the data into k equal groups (folds). Then, for each fold, the model is fitted on the other k-1 fold and predicts the held-out fold. The RMSE is calculated by averaging the k test RMSEs, and this is more stable than a single train/test split because every observation is a test observation exactly once. Cross validation provides a more stable and reliable estimate compared to train/test splits. As such, k-fold cross validation will be used for this project.
+
+```{r}
+sum(complete.cases(educ_data[, c("MEMBER_alt",
+                                 "hasReassignedSchools",
+                                 "altRatio",
+                                 "MEMBER_alt",
+                                 "altRatio_growth",
+                                 "gradRate_reg",
+                                 "pupMONEY_reg",
+                                 "hasCounc_reg",
+                                 "puptch_reg",
+                                 "TEACH_FYSY_RATIO_reg",
+                                 "TEACH_ABSENT_RATIO_reg")]))
+
+sum(complete.cases(educ_data[, c("MEMBER_alt",
+                                 "hasReassignedSchools",
+                                 "altRatio",
+                                 "altRatio_growth",
+                                 "gradRate_alt",
+                                 "pupMONEY_alt",
+                                 "hasCounc_alt",
+                                 "puptch_alt",
+                                 "TEACH_FYSY_RATIO_alt",
+                                 "TEACH_ABSENT_RATIO_alt")]))
+```
+For both groups, I will use k = 5 (5 folds). This is because for the alternative schools, there are only 336 complete sets of data and for regular schools, there are only 1421 complete sets of data. As such, splitting the data into more than 5 groups, especially for the alternative schools would likely make the folds themselves too small. Although 10-fold cross-validation is feasible for the regular-school sample, to maximize consistency across the two analyses, I will use 5-fold cross validation for both.
+
+# 3.2 Baseline: OLS 
+# Baseline OLS for Regular Schools
+```{r}
+reg_data <- educ_data[, c(
+  "gradRate_reg",
+  "MEMBER_alt",
+  "hasReassignedSchools",
+  "altRatio",
+  "altRatio_growth",
+  "pupMONEY_reg",
+  "hasCounc_reg",
+  "puptch_reg",
+  "TEACH_FYSY_RATIO_reg",
+  "TEACH_ABSENT_RATIO_reg"
+)]
+
+reg_data <- na.omit(reg_data)
+
+set.seed(51)
+folds_reg <- sample(rep(1:5, length.out = nrow(reg_data)))
+
+rmse_cv_reg <- numeric(5) 
+for (k in 1:5) { 
+  train_k <- reg_data[folds_reg != k, ] 
+  test_k <- reg_data[folds_reg == k, ] 
+  model_reg <- lm(gradRate_reg ~ MEMBER_alt + 
+                                 hasReassignedSchools + 
+                                 altRatio + 
+                                 altRatio_growth + 
+                                 pupMONEY_reg + 
+                                 hasCounc_reg + 
+                                 puptch_reg + 
+                                 TEACH_FYSY_RATIO_reg +
+                                 TEACH_ABSENT_RATIO_reg, data = train_k) 
+  pred_k <- predict(model_reg, newdata = test_k) 
+  rmse_cv_reg[k] <- sqrt(mean((test_k$gradRate_reg- pred_k)^2)) 
+  } 
+
+
+RMSE_ols_reg <- mean(rmse_cv_reg)
+RMSE_ols_reg
+```
+
+# Baseline OLS for Alternative Schools
+```{r}
+alt_data <- educ_data[, c(
+  "gradRate_alt",
+  "MEMBER_alt",
+  "hasReassignedSchools",
+  "altRatio",
+  "altRatio_growth",
+  "pupMONEY_alt",
+  "hasCounc_alt",
+  "puptch_alt",
+  "TEACH_FYSY_RATIO_alt",
+  "TEACH_ABSENT_RATIO_alt"
+)]
+
+alt_data <- na.omit(alt_data)
+
+set.seed(51)
+folds <- sample(rep(1:5, length.out = nrow(alt_data)))
+
+rmse_cv_alt <- numeric(5) 
+for (k in 1:5) { 
+  train_k <- alt_data[folds != k, ] 
+  test_k <- alt_data[folds == k, ] 
+  model_alt <- lm(gradRate_alt ~ MEMBER_alt + 
+                                 hasReassignedSchools + 
+                                 altRatio + 
+                                 altRatio_growth + 
+                                 pupMONEY_alt + 
+                                 hasCounc_alt + 
+                                 puptch_alt + 
+                                 TEACH_FYSY_RATIO_alt +
+                                 TEACH_ABSENT_RATIO_alt, data = train_k) 
+  pred_k <- predict(model_alt, newdata = test_k) 
+  rmse_cv_alt[k] <- sqrt(mean((test_k$gradRate_alt - pred_k)^2)) 
+  } 
+
+RMSE_ols_alt <- mean(rmse_cv_alt)
+RMSE_ols_alt
+```
+
+# 3.3 Ridge
+# Ridge for Regular Schools
+```{r}
+f_full_reg <- gradRate_reg ~ MEMBER_alt +
+  hasReassignedSchools +
+  altRatio +
+  altRatio_growth +
+  pupMONEY_reg +
+  hasCounc_reg +
+  puptch_reg +
+  TEACH_FYSY_RATIO_reg +
+  TEACH_ABSENT_RATIO_reg
+
+n_reg <- nrow(reg_data)
+
+train_idx_reg <- sample(1:n_reg, size = floor(0.8 * n_reg))
+train_reg <- reg_data[train_idx_reg, ]
+test_reg  <- reg_data[-train_idx_reg, ]
+
+X_train_reg <- model.matrix(f_full_reg, data = train_reg)[,-1] 
+X_test_reg <- model.matrix(f_full_reg, data = test_reg)[,-1] 
+y_train_reg <- train_reg$gradRate_reg 
+y_test_reg <- test_reg$gradRate_reg
+
+
+set.seed(51) 
+cv_ridge_reg <- cv.glmnet(X_train_reg, y_train_reg, alpha = 0, nfolds = 5)
+cv_ridge_reg$lambda.min
+plot(cv_ridge_reg)
+
+prediction_test_ridge_reg <- predict(cv_ridge_reg, newx = X_test_reg, s= "lambda.min")
+actual_test_reg <- test_reg$gradRate_reg
+test_ridge_RMSE_reg <- sqrt(mean((actual_test_reg - prediction_test_ridge_reg)^2))
+test_ridge_RMSE_reg
+```
+5-fold cross-validation curve for Ridge on the regular schools data. The x-axis shows negative log() and the y-axis shows mean squared error averaged across folds. Lambda increases from right to left since the x-axis is negative log. The left dashed line is lambda 1 se (the model within one standard error of the minimum) and the right dashed line is lambda min (the minimum CV error). The top numbers show the number of predictors with nonzero coefficients at each lambda value.
+
+By definition, Ridge does not set coefficients to zero. 
+
+# Ridge for Alternative Schools
+```{r}
+f_full_alt <- gradRate_alt ~ MEMBER_alt +
+  hasReassignedSchools +
+  altRatio +
+  altRatio_growth +
+  pupMONEY_alt +
+  hasCounc_alt +
+  puptch_alt +
+  TEACH_FYSY_RATIO_alt +
+  TEACH_ABSENT_RATIO_alt
+
+n_alt <- nrow(alt_data)
+
+train_idx_alt <- sample(1:n_alt, size = floor(0.8 * n_alt))
+train_alt <- alt_data[train_idx_alt, ]
+test_alt  <- alt_data[-train_idx_alt, ]
+
+X_train_alt <- model.matrix(f_full_alt, data = train_alt)[,-1] 
+X_test_alt <- model.matrix(f_full_alt, data = test_alt)[,-1] 
+y_train_alt <- train_alt$gradRate_alt 
+y_test_alt <- test_alt$gradRate_alt
+
+
+set.seed(51) 
+cv_ridge_alt <- cv.glmnet(X_train_alt, y_train_alt, alpha = 0, nfolds = 5)
+cv_ridge_alt$lambda.min
+plot(cv_ridge_alt)
+
+prediction_test_ridge_alt <- predict(cv_ridge_alt, newx = X_test_alt, s= "lambda.min")
+actual_test_alt <- test_alt$gradRate_alt
+test_ridge_RMSE_alt <- sqrt(mean((actual_test_alt - prediction_test_ridge_alt)^2))
+test_ridge_RMSE_alt
+
+```
+5-fold cross-validation curve for Ridge on the alternative schools data. The x-axis shows negative log() and the y-axis shows mean squared error averaged across folds. Lambda increases from right to left since the x-axis is negative log. The left dashed line is lambda 1 se (the model within one standard error of the minimum) and the right dashed line is lambda min (the minimum CV error). The top numbers show the number of predictors with nonzero coefficients at each lambda value.
+
+
+# 3.4 LASSO
+# LASSO for Regular Schools
+```{r}
+set.seed(51) 
+
+cv_lasso_reg <- cv.glmnet(X_train_reg, y_train_reg, alpha = 1, nfolds = 5)
+cv_lasso_reg$lambda.min
+plot(cv_lasso_reg)
+
+prediction_test_lasso_reg <- predict(cv_lasso_reg, newx = X_test_reg, s= "lambda.min")
+test_lasso_RMSE_reg <- sqrt(mean((actual_test_reg - prediction_test_lasso_reg)^2))
+test_lasso_RMSE_reg
+
+lasso_coefs_reg <- coef(cv_lasso_reg, s = "lambda.min")
+lasso_nonzero_reg <- rownames(lasso_coefs_reg)[lasso_coefs_reg[, 1] != 0]
+lasso_nonzero_reg <- lasso_nonzero_reg[lasso_nonzero_reg != "(Intercept)"]
+lasso_nonzero_reg
+
+predictors_lasso_reg <- sum(lasso_coefs_reg[, 1] != 0) - 1
+predictors_lasso_reg
+```
+5-fold cross-validation curve for LASSO on the regular schools data. The x-axis shows negative log() and the y-axis shows mean squared error averaged across folds. Lambda increases from right to left since the x-axis is negative log. The left dashed line is lambda 1 se (the model within one standard error of the minimum) and the right dashed line is lambda min (the minimum CV error). The top numbers show the number of predictors with nonzero coefficients at each lambda value. 
+
+# LASSO for Alternative Schools
+```{r}
+set.seed(51) 
+
+cv_lasso_alt <- cv.glmnet(X_train_alt, y_train_alt, alpha = 1, nfolds = 5)
+cv_lasso_alt$lambda.min
+plot(cv_lasso_alt)
+
+prediction_test_lasso_alt <- predict(cv_lasso_alt, newx = X_test_alt, s= "lambda.min")
+test_lasso_RMSE_alt <- sqrt(mean((actual_test_alt - prediction_test_lasso_alt)^2))
+test_lasso_RMSE_alt
+
+lasso_coefs_alt <- coef(cv_lasso_alt, s = "lambda.min")
+lasso_nonzero_alt <- rownames(lasso_coefs_alt)[lasso_coefs_alt[, 1] != 0]
+lasso_nonzero_alt <- lasso_nonzero_alt[lasso_nonzero_alt != "(Intercept)"]
+lasso_nonzero_alt
+
+predictors_lasso_alt <- sum(lasso_coefs_alt[, 1] != 0) - 1
+predictors_lasso_alt
+```
+5-fold cross-validation curve for LASSO on the alternative schools data. The x-axis shows negative log() and the y-axis shows mean squared error averaged across folds. 
+
+
+# 3.5 Elastic Net
+# Elastic Net for Regular Schools
+```{r}
+set.seed(51) 
+cv_elasticnet_reg <- cv.glmnet(X_train_reg, y_train_reg, alpha = 0.5, nfolds = 5)
+
+prediction_test_elasticnet_reg <- predict(cv_elasticnet_reg, newx = X_test_reg, s= "lambda.min")
+
+
+test_RMSE_elasticnet_reg <- sqrt(mean((actual_test_reg - prediction_test_elasticnet_reg)^2))
+test_RMSE_elasticnet_reg
+
+elasticnet_coefs_reg <- coef(cv_elasticnet_reg, s = "lambda.min")
+elasticnet_nonzero_reg <- rownames(elasticnet_coefs_reg)[elasticnet_coefs_reg[, 1] != 0]
+elasticnet_nonzero_reg <- elasticnet_nonzero_reg[elasticnet_nonzero_reg != "(Intercept)"]
+elasticnet_nonzero_reg
+
+predictors_elasticnet_reg <- sum(elasticnet_coefs_reg[, 1] != 0) - 1
+predictors_elasticnet_reg
+```
+
+# Elastic Net for Alternative Schools
+```{r}
+set.seed(51) 
+cv_elasticnet_alt <- cv.glmnet(X_train_alt, y_train_alt, alpha = 0.5, nfolds = 5)
+
+prediction_test_elasticnet_alt <- predict(cv_elasticnet_alt, newx = X_test_alt, s= "lambda.min")
+
+
+test_RMSE_elasticnet_alt <- sqrt(mean((actual_test_alt - prediction_test_elasticnet_alt)^2))
+test_RMSE_elasticnet_alt
+
+elasticnet_coefs_alt <- coef(cv_elasticnet_alt, s = "lambda.min")
+elasticnet_nonzero_alt <- rownames(elasticnet_coefs_alt)[elasticnet_coefs_alt[, 1] != 0]
+elasticnet_nonzero_alt <- elasticnet_nonzero_alt[elasticnet_nonzero_alt != "(Intercept)"]
+elasticnet_nonzero_alt
+
+predictors_elasticnet_alt <- sum(elasticnet_coefs_alt[, 1] != 0) - 1
+predictors_elasticnet_alt
+```
+
+# 3.6 Comparing the Models
+```{r}
+rmse_table <- data.frame(
+  Prediction_Type = c("OLS (Regular)", "OLS (Alternative)", "Ridge (Regular)", "Ridge (Alternative)", "LASSO (Regular)", "LASSO (Alternative)", "Elastic Net (Regular)", "Elastic Net (Alternative)"),
+  Predictors = c(9, 9, 9, 9,
+                 predictors_lasso_reg,
+                 predictors_lasso_alt,
+                 predictors_elasticnet_reg,
+                 predictors_elasticnet_alt),
+  Out_of_Sample_RMSE = c(RMSE_ols_reg,
+                         RMSE_ols_alt,
+                         test_ridge_RMSE_reg,
+                         test_ridge_RMSE_alt,
+                         test_lasso_RMSE_reg,
+                         test_lasso_RMSE_alt,
+                         test_RMSE_elasticnet_reg,
+                         test_RMSE_elasticnet_alt))
+
+knitr::kable(rmse_table, 
+             digits=2,
+             caption= "All RMSE Values for OLS, Ridge, LASSO, and Elastic Net for both Regular and Alternative Schools")
+```
+
+# 3.7 Elastic Net Variable Elimination (may or may not be added)
+
+
+
+## 4 Analysis
+The results of the prediction models as outlined in section 3.6 reveal a disparity in the predictability of graduation rates between regular and alternative school districts. For regular schools, the modeling approaches yielded relatively consistent Root Mean Square Error (RMSE) values between 7.31 and 10.28, whereas for alternative schools, the modeling approaches also yieleded relatively consistent Root Mean Square Error (RMSE) values between 26.72 and 27.47. Most notably, the LASSO and Elastic Net models for alternative schools resulted in zero non-zero coefficients, effectively shrinking the model to the mean graduation rate. This indicates that for alternative schools, the included district-level predictors do not provide any additional predictive power over a simple average. This likely reflects the "noise" mentioned in the limitations, where the smaller sample size (n=335) and the unique reporting standards for alternative schools make their outcomes far less predictable using standard metrics.
+
+For regular schools, both LASSO and Elastic Net retained the same 7 variables, which are `MEMBER_alt`, `hasReassignedSchoolsTRUE`, `altRatio`, `altRatio_growth`, `hasCounc_reg`, `TEACH_FYSY_RATIO_reg`, and `TEACH_ABSENT_RATIO_reg`. These variables represent the number of students in alternative schools, whether the district includes schools (regardless of alternative status) that were reassigned geographically into the district (TRUE/FALSE), per capita alternative school enrollment (Denominator is the non-elementary population of the district), percentage point growth in alternative school enrollment from 1999-2000 to 2013-14, percent of schools that have a counselor (regular, non-elementary schools), percent of teachers in their first or second year of teaching (regular, non-elementary schools), and percent of teachers absent more than 10 school days in the school year (regular, non-elementary schools). Notably, the variables about per-pupil funding and teacher to student ratio were dropped. 
+
+This finding is particularly striking because the predictive nature of number of students in alternative schools (MEMBER_alt) or a high per-capita alternative enrollment (altRatio) could suggest that the alternative schools are correlated with graduation outcomes. This supports the claim that ProPublica made in its investigative journalism, which found that schools may be placing students who are unlikely to graduate ("at-risk students") into alternative schools, hence driving their graduation rates up. If students who are struggling academically are moved into alternative settings, the graduation rates of the remaining regular schools may be affected, hence highlighting how this predictive model supports the research and framework explained by ProPublica. The inclusion of altRatio and altRatio_growth further support this takeaway. Moreover, these variables may serve as proxies for other mechanisms. For example, the presence of altRatio may be a proxy for how a district "sorts" its students. 
+
+Furthermore, staffing stability and quality appears to be another strong predictive factor of graduation rates. This is supported by broader educational theory, where the quality of the teachers (a high percentage of first- or second-year teachers (TEACH_FYSY_RATIO_reg) often means that a school has more inexperienced teachers who may not be as equipped to support students as opposed to more senior teachers). Similarly, the ratio of teachers absent more than 10 days (TEACH_ABSENT_RATIO_reg) serves as a proxy for school climate and instructional continuity. Based on general education theory, frequent teacher absences disrupt learning and weaken the student-teacher bonds that are essential for keeping students in school. 
+
+Finally, institutional support and structure are another predictive factor for graduation rates at regular schools. The presence of counselors (hasCounc_reg) is a direct "educational input." Counselors often handle cases of students who are at the brink of dropping out, and they may provide a safety net for helping students stay in school. Thus, the presence of a counselor at a school district makes sense to have as predictive for graduation rates. Finally, the inclusion of hasReassignedSchools (whether schools were geographically moved into the district) likely captures administrative instability or recent redistricting; districts undergoing significant boundary changes or school reassignments would likely have these changes reflected in graduation rates as community networks and socialization amongst schools became disrupted by administrative change.
+
+## 5 Limitations
+The greatest limitation in this project was dataset size. A major factor in the debate about alternative schools is their more lenient reporting standards. As such, districts may not be required to report their alternative school data, creating a missing data problem. Moreover, alternative schools as a whole comprise a small amount of districts; many districts may not have alternative schools. Both of these factors constitute limitations to the data, whether there was selection bias (the alternative schools that chose to report were different from the ones that chose not to report) or simply the fact that the high RMSEs for the alternative school prediction models appeared to fit on noise. Based on selection bias, if high-performing alternative schools are more likely to report their data, the summary estimates of graduation rates and funding impacts may be overly optimistic. 
+
+This paper treats the graduation rate as the primary outcome. However, in an alternative school context, "graduation" may encompass a wider variety of outcomes, such as earning a GED or completing a vocational certificate, which may be coded differently across districts. We analyze graduation but understand that there are a variety of educational outcomes not examined. Furthermore, this dataset encompasses the United States, but it may not apply to other geographical contexts or time periods as the dataset was from 2012. 
+
+Most importantly, we cannot make causal claims. We cannot say that increasing counselor access causes higher graduation rates; we can only observe that they are correlated. It is possible that districts with higher graduation rates simply have more political or social capital to secure more counselors. Hence, we are looking at just predictability in this paper.
+
+## 6 Conclusion
+Firstly, as noted in the descriptive section, regular and alternative schools differ on key inputs and outcomes. At baseline, regular schools demonstrate significantly higher graduation rates (mean of 89.23% compared to a mean of 45.39% for alternative schools) and greater access to school counselors (mean of 88%) compared to alternative schools (mean of 48%).D espite this, alternative schools receive substantially higher per-pupil funding on average, but per-pupil funding ultimately was not a predictor for graduation rates in both regular and alternative schools.
+
+Secondly, we can observe that regular-school graduation rates are much more predictable from observed district characteristics than alternative-school graduation rates. Third, the predictors that survive penalized regression are different across school types. This suggests differences in the predictive structures for both types of schools. This suggests differences in the predictive structures for both types of schools. While regular schools appear to follow a more standardized relationship between inputs and graduation outcomes, the models of LASSO and Elastic Net retained zero variables to predict the graduation rate of alternative schools. Future research should seek to create a better datatset of alternative schools and look beyond the variables that often characterize regular school success.
+
+## 7 Sources
+
+
