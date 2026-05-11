@@ -12,6 +12,8 @@ library(glmnet)
 library(knitr) 
 ```
 
+Github Link: 
+
 ## 1 Introduction
 Alternative schools in the United States are designed to provide another option for students who struggle with typical schools. As such, supporters argue that these schools provide smaller classes and support for students who have not experienced academic success at regular schools; however, others say that alternative schools allow for poorer education outcomes as the schools are exempt from the rigorous reporting standards of a regular school. 
 
