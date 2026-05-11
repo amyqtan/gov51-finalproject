@@ -10,9 +10,10 @@ knitr::opts_chunk$set(echo = TRUE)
 library(tidyverse) 
 library(glmnet) 
 library(knitr) 
+library(broom)
 ```
 
-Github Link: 
+Github Link: https://github.com/amyqtan/gov51-finalproject 
 
 ## 1 Introduction
 Alternative schools in the United States are designed to provide another option for students who struggle with typical schools. As such, supporters argue that these schools provide smaller classes and support for students who have not experienced academic success at regular schools; however, others say that alternative schools allow for poorer education outcomes as the schools are exempt from the rigorous reporting standards of a regular school. 
@@ -30,7 +31,7 @@ This paper uses a 2012 dataset from the nonprofit news organization ProPublica, 
 The result is a dataset of districts, where each individual row represents a distinct U.S. school district. The columns report district measures such as per-pupil funding, teacher composition, and graduation rates separately for regular and alternative schools. 
 
 ```{r}
-educ_data <- read_csv("district.2017.03.15.csv")
+educ_data <- read_csv("data/raw/district.2017.03.15.csv")
 
 glimpse(educ_data)
 ```
@@ -145,10 +146,15 @@ for (k in 1:5) {
   rmse_cv_reg[k] <- sqrt(mean((test_k$gradRate_reg- pred_k)^2)) 
   } 
 
+model_regk <- tidy(model_reg)
+
+kable(model_regk, digits = 3, caption = "OLS Regression Model to Predict Graduation Rates for Regular Schools")
 
 RMSE_ols_reg <- mean(rmse_cv_reg)
 RMSE_ols_reg
 ```
+The OLS model for regular schools, the R-squared value is relatively low, equaling 0.107. This means that the OLS model explains only 10.7% of variation in graduation rates for regular schools, but based on the p-value which is less than 2.2e-16, we can say the model is statistically significant. Based on the coefficients, we can see that on average, districts with reassigned schools have 3 percentage points lower graduation rates than districts without reassigned schools holding other variables constant. Moreover, on average, a one-unit increase in the proportion of students in alternative schools (altRatio) is associated with a 2.0 percentage point decrease in graduation rates, holding other variables constant. In contrast, a 1 percentage point increase in alternative school enrollment (from 1999–2000 to 2013–14) is associated with a 0.185 percentage point increase in graduation rate, holding other variables constant. Teacher-related factors display the strongest correlation, where a one-unit increase in the student–teacher ratio is associated with a 14.0 percentage point decrease in graduation rates. (Indicating that on average, larger class sizes are associated with lower graduation rates, holding other variables constant.) A one percentage point increase in teacher absenteeism is associated wtih a 6.6 percentage point decrease in graduation rates on average holding all other variables constant. Meanwhile, per pupil funding appears to show no statistically significant effect.
+
 
 # Baseline OLS for Alternative Schools
 ```{r}
@@ -187,9 +193,15 @@ for (k in 1:5) {
   rmse_cv_alt[k] <- sqrt(mean((test_k$gradRate_alt - pred_k)^2)) 
   } 
 
+model_altk <- tidy(model_reg)
+
+kable(model_altk, digits = 3, caption = "OLS Regression Model to Predict Graduation Rates for Alternative Schools")
+
+
 RMSE_ols_alt <- mean(rmse_cv_alt)
 RMSE_ols_alt
 ```
+The OLS model for alternative school graduation rates is not statistically significant (p = 0.449) and explains very little variation (R² = 0.033), indicating that the included predictors do not meaningfully account for differences in outcomes. Among all variables, only access to counselors is statistically significant, with a one percentage point increase in the share of alternative schools with a counselor being associated with a 0.105 percentage point increase in graduation rates. The p-value for this measure is 0.0244, meaning p < 0.05, indicating that we have 95% confidence that the interval (which would be [Estimate - 1.96 SE, Estimate + 1.96SE]) contains the true value. In this case, the interval is roughly [1.41, 19.54], which does not include zero but is relatively broad. In contrast to the OLS model for regular schools, this model suggests that standard predictors do not as effectively explain variation in alternative school graduation rates.
 
 # 3.3 Ridge
 # Ridge for Regular Schools
@@ -378,10 +390,6 @@ knitr::kable(rmse_table,
              caption= "All RMSE Values for OLS, Ridge, LASSO, and Elastic Net for both Regular and Alternative Schools")
 ```
 
-# 3.7 Elastic Net Variable Elimination (may or may not be added)
-
-
-
 ## 4 Analysis
 The results of the prediction models as outlined in section 3.6 reveal a disparity in the predictability of graduation rates between regular and alternative school districts. For regular schools, the modeling approaches yielded relatively consistent Root Mean Square Error (RMSE) values between 7.31 and 10.28, whereas for alternative schools, the modeling approaches also yieleded relatively consistent Root Mean Square Error (RMSE) values between 26.72 and 27.47. Most notably, the LASSO and Elastic Net models for alternative schools resulted in zero non-zero coefficients, effectively shrinking the model to the mean graduation rate. This indicates that for alternative schools, the included district-level predictors do not provide any additional predictive power over a simple average. This likely reflects the "noise" mentioned in the limitations, where the smaller sample size (n=335) and the unique reporting standards for alternative schools make their outcomes far less predictable using standard metrics.
 
@@ -401,10 +409,9 @@ This paper treats the graduation rate as the primary outcome. However, in an alt
 Most importantly, we cannot make causal claims. We cannot say that increasing counselor access causes higher graduation rates; we can only observe that they are correlated. It is possible that districts with higher graduation rates simply have more political or social capital to secure more counselors. Hence, we are looking at just predictability in this paper.
 
 ## 6 Conclusion
-Firstly, as noted in the descriptive section, regular and alternative schools differ on key inputs and outcomes. At baseline, regular schools demonstrate significantly higher graduation rates (mean of 89.23% compared to a mean of 45.39% for alternative schools) and greater access to school counselors (mean of 88%) compared to alternative schools (mean of 48%).D espite this, alternative schools receive substantially higher per-pupil funding on average, but per-pupil funding ultimately was not a predictor for graduation rates in both regular and alternative schools.
+Firstly, as noted in the descriptive section, regular and alternative schools differ on key inputs and outcomes. At baseline, regular schools demonstrate significantly higher graduation rates (mean of 89.23% compared to a mean of 45.39% for alternative schools) and greater access to school counselors (mean of 88%) compared to alternative schools (mean of 48%). Despite this, alternative schools receive substantially higher per-pupil funding on average, but per-pupil funding ultimately was not a predictor for graduation rates in both regular and alternative schools.
 
 Secondly, we can observe that regular-school graduation rates are much more predictable from observed district characteristics than alternative-school graduation rates. Third, the predictors that survive penalized regression are different across school types. This suggests differences in the predictive structures for both types of schools. This suggests differences in the predictive structures for both types of schools. While regular schools appear to follow a more standardized relationship between inputs and graduation outcomes, the models of LASSO and Elastic Net retained zero variables to predict the graduation rate of alternative schools. Future research should seek to create a better datatset of alternative schools and look beyond the variables that often characterize regular school success.
 
-## 7 Sources
-
-
+## 7 References
+1. Alternative Schools in U.S. School Districts, ProPublica analysis of U.S. Department of Education data, March 2017: https://projects.propublica.org/datastore/#alternative-schools-in-u-s-school-districts
